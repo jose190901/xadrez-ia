@@ -21,8 +21,9 @@ def _write_wav(path: Path, samples: list) -> None:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(SAMPLE_RATE)
-        data = b"".join(struct.pack("<h", max(-32768, min(32767, int(s))))
-                        for s in samples)
+        data = b"".join(struct.pack(
+            "<h", max(-32768, min(32767, int(s * 0.9 * 32767))))
+            for s in samples)
         w.writeframes(data)
 
 
@@ -105,8 +106,8 @@ def build_sounds() -> Dict[str, Path]:
     paths: Dict[str, Path] = {}
     for name, samples in bank.items():
         p = folder / f"{name}.wav"
-        if not p.exists():
-            _write_wav(p, samples)
+        # sempre regrava: garante que amostras atualizadas cheguem ao usuário
+        _write_wav(p, samples)
         paths[name] = p
     return paths
 
