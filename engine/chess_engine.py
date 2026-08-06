@@ -59,20 +59,28 @@ class GameSession:
 
     def human_move(self, mv: chess.Move) -> bool:
         """Aplica lance do humano. Retorna False se ilegal."""
-        if not self.human_plays or mv not in self.board.legal_moves:
-            return False
-        if self._last_move_start:
-            self.times.append(time.monotonic() - self._last_move_start)
-            self._last_move_start = 0.0
-        san = self.board.san(mv)
-        self.board.push(mv)
-        self.moves.append(san)
-        return True
+        with self._lock:
+            if not self.human_plays or mv not in self.board.legal_moves:
+                return False
+            if self._last_move_start:
+                self.times.append(time.monotonic() - self._last_move_start)
+                self._last_move_start = 0.0
+            san = self.board.san(mv)
+            self.board.push(mv)
+            self.moves.append(san)
+            return True
 
     def ai_move(self) -> Optional[chess.Move]:
-        """Solicita lance da IA (bloqueante; use em thread na UI)."""
-        if not self.human_plays and not self.is_over:
-            mv = self.ai.choose_move(self.board, self.level)
+        """Solicita lance da IA (bloqueante; use em thread na UI).
+
+        A busca roda numa cópia do tabuleiro para nunca chacoalhar o
+        board da partida (a UI o exibe em tempo real).
+        """
+        with self._lock:
+            if self.human_plays or self.is_over:
+                return None
+            work = self.board.copy()
+            mv = self.ai.choose_move(work, self.level)
             if mv:
                 san = self.board.san(mv)
                 self.board.push(mv)

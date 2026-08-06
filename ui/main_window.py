@@ -96,6 +96,7 @@ class MainWindow(QMainWindow):
         self.session: Optional[GameSession] = None
         self.ai_thread: Optional[AiThread] = None
         self.analysis_thread: Optional[AnalysisThread] = None
+        self._ai_active = False
 
         self._build_ui()
         self.new_game(3, "white")
@@ -186,6 +187,7 @@ class MainWindow(QMainWindow):
     def new_game(self, level: int = 3, color: str = "white") -> None:
         if self.ai_thread and self.ai_thread.isRunning():
             self.ai_thread.wait(100)
+        self._ai_active = False
         self.session = GameSession(human_color=color, level=level,
                                    db_path=self.db.db_path)
         self.board.set_board(self.session.board,
@@ -216,7 +218,7 @@ class MainWindow(QMainWindow):
     def on_undo(self) -> None:
         if not self.session:
             return
-        if self.ai_thread and self.ai_thread.isRunning():
+        if self._ai_active:
             return
         s = self.session
         undo_plies = 1 if s.human_plays else 2
@@ -237,20 +239,22 @@ class MainWindow(QMainWindow):
         if self.session.is_over:
             self.on_game_over()
             return
-        if not self.session.human_plays:
+        if not self.session.human_plays and not self._ai_active:
+            self._ai_active = True
             self.status_label.setText("IA pensando...")
             self.ai_thread = AiThread(self.session)
             self.ai_thread.finished_move.connect(self.on_ai_done)
             self.ai_thread.start()
-        else:
+        elif self.session.human_plays:
             self.session.start_human_timer()
 
     def on_ai_done(self, mv) -> None:
+        self._ai_active = False
         self.sync_board()
         self.maybe_ai_move()
 
     def on_human_move(self, mv: chess.Move) -> None:
-        if not self.session or self.ai_thread and self.ai_thread.isRunning():
+        if not self.session or self._ai_active:
             return
         if not self.session.human_plays:
             return
