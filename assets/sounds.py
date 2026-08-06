@@ -112,23 +112,46 @@ def build_sounds() -> Dict[str, Path]:
 
 
 class SoundManager:
-    """Toca efeitos sonoros mantendo as referências vivas."""
+    """Toca efeitos sonoros usando áudio nativo do Windows.
+
+    Usa winsound (stdlib) com SND_ASYNC: confiável, não-bloqueante e
+    sem depender de plugins do QtMultimedia no executável. Em outras
+    plataformas usa QSoundEffect.
+    """
 
     def __init__(self) -> None:
-        from PySide6.QtCore import QUrl
-        from PySide6.QtMultimedia import QSoundEffect
-        self._effects: Dict[str, QSoundEffect] = {}
+        self._paths: Dict[str, Path] = {}
         try:
-            paths = build_sounds()
-            for name, path in paths.items():
-                fx = QSoundEffect()
-                fx.setSource(QUrl.fromLocalFile(str(path)))
-                fx.setVolume(0.9)
-                self._effects[name] = fx
+            self._paths = build_sounds()
+            self._use_native = True
         except Exception:
-            self._effects = {}
+            self._use_native = False
+        self._effects = None
 
     def play(self, name: str) -> None:
-        fx = self._effects.get(name)
-        if fx is not None:
-            fx.play()
+        path = self._paths.get(name)
+        if path is None:
+            return
+        if self._use_native:
+            try:
+                import winsound
+                winsound.PlaySound(
+                    str(path),
+                    winsound.SND_FILENAME | winsound.SND_ASYNC
+                    | winsound.SND_NODEFAULT)
+            except Exception:
+                pass
+            return
+        # fallback QtMultimedia para outras plataformas
+        try:
+            if self._effects is None:
+                from PySide6.QtCore import QUrl
+                from PySide6.QtMultimedia import QSoundEffect
+                self._effects = {}
+                for n, p in self._paths.items():
+                    fx = QSoundEffect()
+                    fx.setSource(QUrl.fromLocalFile(str(p)))
+                    self._effects[n] = fx
+            self._effects[name].play()
+        except Exception:
+            pass
