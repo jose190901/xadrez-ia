@@ -16,6 +16,7 @@ from data.database import Database
 from engine.chess_engine import GameSession
 from ui.board_widget import BoardWidget
 from ui.dialogs import NewGameDialog, PromotionDialog
+from assets.sounds import SoundManager
 
 _DIFFICULTY = {1: "Iniciante", 2: "Casual", 3: "Intermediario",
                4: "Forte", 5: "Especialista"}
@@ -97,6 +98,8 @@ class MainWindow(QMainWindow):
         self.ai_thread: Optional[AiThread] = None
         self.analysis_thread: Optional[AnalysisThread] = None
         self._ai_active = False
+        self._last_ply = 0
+        self.sound = SoundManager()
 
         self._build_ui()
         self.new_game(3, "white")
@@ -188,6 +191,7 @@ class MainWindow(QMainWindow):
         if self.ai_thread and self.ai_thread.isRunning():
             self.ai_thread.wait(100)
         self._ai_active = False
+        self._last_ply = 0
         self.session = GameSession(human_color=color, level=level,
                                    db_path=self.db.db_path)
         self.board.set_board(self.session.board,
@@ -196,6 +200,7 @@ class MainWindow(QMainWindow):
         self.score_label.setText("Avaliação: 0.0")
         self.eval_bar.set_score(0.0)
         self.analysis_button.setEnabled(False)
+        self.sound.play("start")
         self.update_status()
         self.maybe_ai_move()
 
@@ -229,6 +234,9 @@ class MainWindow(QMainWindow):
                     s.moves.pop()
                     if s.times and not s.human_plays:
                         s.times.pop()
+                if s.move_kinds:
+                    s.move_kinds.pop()
+        self._last_ply = len(s.board.move_stack)
         self.sync_board()
         self.maybe_ai_move()
 
@@ -281,11 +289,23 @@ class MainWindow(QMainWindow):
         self.board.set_board(s.board, flip=(s.human_color == "black"))
         if s.board.move_stack:
             self.board.last_move = s.board.move_stack[-1]
+            if len(s.board.move_stack) > self._last_ply:
+                mv = s.board.move_stack[-1]
+                piece = s.board.piece_at(mv.to_square)
+                if piece is not None:
+                    self.board.animate(piece.color, piece.piece_type,
+                                       mv.from_square, mv.to_square)
+                self._last_ply = len(s.board.move_stack)
+                self._on_move_sound(s)
         score = self.current_eval()
         self.score_label.setText(f"Avaliação: {score:+.1f}")
         self.eval_bar.set_score(score)
         self._update_moves()
         self.update_status()
+
+    def _on_move_sound(self, s: GameSession) -> None:
+        kind = s.move_kinds[-1] if s.move_kinds else "move"
+        self.sound.play(kind)
 
     def current_eval(self) -> float:
         if not self.session:
@@ -345,10 +365,26 @@ class MainWindow(QMainWindow):
             return
         s = self.session
         self.update_status()
+        if self.session.move_kinds:
+            self._last_ply = 0  # impede som de movimento no fim
+        self._play_end_sound()
         record = s.finish()
         if record:
             self.analysis_button.setEnabled(True)
             self.refresh_stats()
+
+    def _play_end_sound(self) -> None:
+        if not self.session:
+            return
+        r = self.session.result()
+        name = self.db.profile_name()
+        if r == "1/2-1/2":
+            self.sound.play("draw")
+        elif (r == "1-0" and self.session.human_color == "white") or \
+             (r == "0-1" and self.session.human_color == "black"):
+            self.sound.play("win")
+        else:
+            self.sound.play("lose")
 
     def refresh_stats(self) -> None:
         stats = self.db.stats()

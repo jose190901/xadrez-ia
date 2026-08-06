@@ -30,6 +30,7 @@ class GameSession:
         self.ai = ai or AdaptiveChessAI(db_path=db_path)
         self.moves: List[str] = []           # SAN
         self.times: List[float] = []         # tempo por lance (humano)
+        self.move_kinds: List[str] = []      # move | capture | check
         self._last_move_start = 0.0
         self._lock = threading.Lock()
 
@@ -66,8 +67,10 @@ class GameSession:
                 self.times.append(time.monotonic() - self._last_move_start)
                 self._last_move_start = 0.0
             san = self.board.san(mv)
+            kind = self._move_kind(mv)
             self.board.push(mv)
             self.moves.append(san)
+            self.move_kinds.append(kind)
             return True
 
     def ai_move(self) -> Optional[chess.Move]:
@@ -83,10 +86,24 @@ class GameSession:
             mv = self.ai.choose_move(work, self.level)
             if mv:
                 san = self.board.san(mv)
+                kind = self._move_kind(mv)
                 self.board.push(mv)
                 self.moves.append(san)
+                self.move_kinds.append(kind)
                 return mv
         return None
+
+    def _move_kind(self, mv: chess.Move) -> str:
+        """Classifica o lance para efeito sonoro (move/capture/check)."""
+        capture = self.board.is_capture(mv)
+        probe = self.board.copy()
+        probe.push(mv)
+        check = probe.is_check()
+        if check:
+            return "check"
+        if capture:
+            return "capture"
+        return "move"
 
     # ------------------------------------------------------------------
     def pgn(self) -> str:
